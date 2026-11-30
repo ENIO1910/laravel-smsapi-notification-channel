@@ -1,6 +1,6 @@
 # SMSAPI Notification Channel for Laravel
 
-This package makes it easy to send SMS and MMS notifications using SMSAPI with Laravel 11, 12, and 13.
+This package makes it easy to send SMS and MMS notifications using SMSAPI with Laravel 12 (12.60+) and 13 (13.10+).
 
 ## Installation
 
