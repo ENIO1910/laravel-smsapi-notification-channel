@@ -1,0 +1,77 @@
+name: Security audit
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - composer.json
+  pull_request:
+    paths:
+      - composer.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  audit:
+    name: composer audit (${{ matrix.stability }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        stability: ['prefer-stable', 'prefer-lowest']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer:v2
+
+      - name: Resolve dependencies
+        run: composer update --no-interaction --no-progress --prefer-dist --${{ matrix.stability }}
+
+      - name: Run composer audit
+        id: audit
+        run: |
+          set +e
+          composer audit --no-interaction --format=plain > audit.txt 2>&1
+          code=$?
+          cat audit.txt
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+
+      - name: Open or update security issue
+        if: failure() && steps.audit.outputs.exit_code != '0' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: 'Security: composer audit found vulnerable dependencies (${{ matrix.stability }})'
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create security --color B60205 --description "Security vulnerability" 2>/dev/null || true
+          {
+            echo "\`composer audit\` reported vulnerable dependencies when resolving with \`--${{ matrix.stability }}\`."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo '```'
+            cat audit.txt
+            echo '```'
+          } > body.md
+          existing=$(gh issue list --state open --label security --search "in:title \"$TITLE\"" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+          else
+            gh issue create --title "$TITLE" --label security --body-file body.md
+          fi
